@@ -42,6 +42,10 @@ class MediaInfo:
     duration: int
     is_live: bool
     thumbnail: str | None
+    site: str = ""            # "Youtube", "Instagram", "TikTok", ...
+    domain: str = ""          # "instagram.com"
+    is_playlist: bool = False
+    entry_count: int = 0
 
 
 @dataclass
@@ -86,18 +90,21 @@ def video_format(quality: str) -> str:
     if q in {"best", "max"}:
         return (
             "bv*[vcodec^=avc1]+ba[acodec^=mp4a]/"
-            "bv*+ba/b"
+            "bv*+ba/"
+            "b/bv*+b"
         )
     try:
         height = int(q)
     except ValueError:
         height = 1080
     height = max(144, min(height, 4320))
+    # The tail (`b`, `bv*+b`) matters off YouTube: Twitter, Reddit, news sites
+    # and direct .mp4 links often have a single muxed file and no audio-only one.
     return (
         f"bv*[height<={height}][vcodec^=avc1]+ba[acodec^=mp4a]/"
         f"bv*[height<={height}]+ba/"
         f"b[height<={height}]/"
-        f"bv*+ba/b"
+        f"bv*+ba/b[height<={height}]/b/bv*+b"
     )
 
 
@@ -182,16 +189,31 @@ def probe(url: str, settings: Any) -> MediaInfo:
     """Read metadata for a link without downloading it."""
     opts = _base_opts(settings) | {"skip_download": True}
     with yt_dlp.YoutubeDL(opts) as ydl:
-        info = _first_video(ydl.extract_info(url, download=False))
+        raw = ydl.extract_info(url, download=False) or {}
+
+    entries = [e for e in (raw.get("entries") or []) if e]
+    is_playlist = raw.get("_type") in {"playlist", "multi_video"} or bool(entries)
+    info = _first_video(raw)
+
+    site = str(info.get("extractor_key") or info.get("extractor") or "").strip()
+    domain = str(info.get("webpage_url_domain") or "").strip()
+    if not domain and info.get("webpage_url"):
+        domain = urlparse(str(info["webpage_url"])).netloc
+    if not site:
+        site = domain or "Unknown site"
 
     return MediaInfo(
         url=url,
         video_id=str(info.get("id") or ""),
         title=(info.get("title") or "Untitled").strip(),
-        uploader=(info.get("uploader") or info.get("channel") or "").strip(),
+        uploader=(info.get("uploader") or info.get("channel") or info.get("uploader_id") or "").strip(),
         duration=int(info.get("duration") or 0),
         is_live=bool(info.get("is_live")),
         thumbnail=info.get("thumbnail"),
+        site=site,
+        domain=domain,
+        is_playlist=is_playlist,
+        entry_count=len(entries),
     )
 
 
@@ -258,7 +280,9 @@ def download_media(
     )
 
     if mode == "audio":
-        opts["format"] = "bestaudio/best"
+        # `b` at the end covers sites that only expose a muxed file; ffmpeg
+        # extracts the audio from it anyway.
+        opts["format"] = "bestaudio/best/b"
         opts["postprocessors"] = [
             {
                 "key": "FFmpegExtractAudio",

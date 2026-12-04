@@ -1,8 +1,8 @@
 <div align="center">
 
-# 🎬 YouTube Downloader Bot
+# 🎬 Media Downloader Bot
 
-**Paste any link → get Video (up to 4K), MP3 audio, or the full-resolution thumbnail — right inside Telegram.**
+**Paste a link from any site → get Video (up to 4K), MP3 audio, or the full-resolution thumbnail — right inside Telegram.**
 
 No ads. No shady download sites. No API keys. Runs on your own machine.
 
@@ -90,6 +90,34 @@ No ads. No shady download sites. No API keys. Runs on your own machine.
 | `🖼 Thumbnail` | max-res thumbnail | `.jpg` |
 
 > **Format preference:** the selector asks for `avc1` (H.264) + `mp4a` (AAC) first, then falls back to any codec. That is why the output plays everywhere instead of only in VLC.
+
+---
+
+## 🌍 Supported sites
+
+Anything [yt-dlp](https://github.com/yt-dlp/yt-dlp/blob/master/supportedsites.md)
+supports — around **1,750 extractors** in a current build. Send `/sites` in the
+chat to see the count for your install.
+
+| Works out of the box | Needs a `cookies.txt` |
+|:--|:--|
+| YouTube, Shorts, `youtu.be`, music.youtube | Instagram (posts, reels, IGTV) |
+| Vimeo, Dailymotion, Odysee, Bilibili | Facebook (private / age-gated) |
+| SoundCloud, Bandcamp, Mixcloud | X / Twitter (some posts) |
+| Reddit, Twitch clips, Streamable | TikTok (region-locked ones) |
+| News sites, podcasts, direct `.mp4` / `.m3u8` links | anything behind a login |
+
+Two limits that are not site-specific:
+
+- **One item per link.** A playlist, channel or Instagram carousel downloads its
+  first item; the preview says so before you pick a format.
+- **No thumbnail?** Some sites don't publish one — the preview is text only and
+  the thumbnail button says so instead of failing.
+
+The video selector prefers H.264 + AAC (plays everywhere), then falls back to any
+codec, then to a single muxed file — that last step is what makes sites like X,
+Reddit and news portals work, because they serve one file instead of separate
+video and audio streams.
 
 ---
 
@@ -241,6 +269,8 @@ youtube_downloader_bot/
 | 😖 Problem | 🛠️ Fix |
 |:--|:--|
 | **"Sign in to confirm you're not a bot"**, age-restricted, members-only | Export `cookies.txt` (Netscape format) with a browser extension, set `COOKIES_FILE`, restart |
+| **Instagram / TikTok / Facebook: "login required" or empty result** | those sites block anonymous access — same cookies fix, logged in to that site |
+| **A playlist link downloaded only one video** | by design: one item per link, the preview warns you |
 | **Only 360p available**, 1080p missing | `ffmpeg` is not installed — separate video+audio streams can't be merged |
 | `Unable to extract` / signature errors | YouTube changed something → `pip install -U yt-dlp` |
 | Bot is silent | Check the terminal log — a wrong token prints `Unauthorized` |

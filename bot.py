@@ -35,7 +35,7 @@ from telegram.ext import (
 import downloader
 from config import Settings, load_settings
 
-__version__ = "1.0.2"
+__version__ = "1.1.0"
 
 log = logging.getLogger("ytbot")
 URL_RE = re.compile(r"https?://[^\s<>\"']+")
@@ -164,6 +164,11 @@ def _caption(info: downloader.MediaInfo, settings: Settings) -> str:
         meta.append(f"⏱ {_clock(info.duration)}")
     if meta:
         parts.append("  ·  ".join(meta))
+    if info.site:
+        parts.append(f"🌐 {html.escape(info.site)}")
+    if info.is_playlist:
+        count = f"{info.entry_count} items" if info.entry_count else "a playlist"
+        parts.append(f"📃 This link is {count} — I download the first item only.")
     if info.is_live:
         parts.append("🔴 This is a live stream — results may be incomplete.")
     parts.append("Choose a format:")
@@ -207,9 +212,10 @@ def _cancel_kb(job_id: str) -> InlineKeyboardMarkup:
 async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     settings: Settings = context.bot_data["settings"]
     text = (
-        "👋 <b>YouTube Downloader</b>\n\n"
-        "Send me any video link — YouTube, Shorts, youtu.be, or any other site "
-        "yt-dlp supports — and I will offer:\n\n"
+        "👋 <b>Media Downloader</b>\n\n"
+        "Send me a link from <b>any site</b> — YouTube, Instagram, TikTok, "
+        "Facebook, X, Reddit, Vimeo, SoundCloud, Dailymotion, Twitch and about "
+        "1,800 more — and I will offer:\n\n"
         "🎬 <b>Video</b> up to 4K (MP4, audio merged in)\n"
         "🎵 <b>Audio</b> as MP3 (320 or 192 kbps)\n"
         "🖼 <b>Thumbnail</b> in the highest resolution available\n\n"
@@ -227,12 +233,44 @@ async def cmd_help(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         "1. Paste a link and send it.\n"
         "2. Tap the format you want.\n"
         "3. Wait — the file arrives in this chat.\n\n"
+        "<b>Which sites work</b>\n"
+        "YouTube, Shorts, Instagram (post, reel, IGTV), TikTok, Facebook, X/Twitter, "
+        "Reddit, Vimeo, SoundCloud, Dailymotion, Twitch clips, Bilibili, "
+        "Odysee, news sites and direct .mp4 links. Anything yt-dlp supports "
+        "works — send /sites for the count.\n\n"
         "<b>Notes</b>\n"
-        "• Private, age-restricted or members-only videos need a cookies.txt "
-        "file next to the bot (set COOKIES_FILE).\n"
-        "• A playlist link downloads only its first video.\n"
+        "• Instagram, Facebook, TikTok and X usually need a cookies.txt — "
+        "they block anonymous access (set COOKIES_FILE).\n"
+        "• Private or age-restricted videos always need cookies.\n"
+        "• A playlist or gallery link downloads only its first item.\n"
+        "• If a site has no thumbnail, the preview is text only.\n"
         "• Big files: raise MAX_FILE_MB only if you run a local Bot API server.\n\n"
         f"<i>Version {__version__}</i>"
+    )
+    await update.effective_message.reply_text(
+        text, parse_mode=ParseMode.HTML, link_preview_options=LinkPreviewOptions(is_disabled=True)
+    )
+
+
+async def cmd_sites(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """How many sites the underlying yt-dlp build can handle."""
+    try:
+        from yt_dlp.extractor import gen_extractors
+
+        total = len(gen_extractors())
+    except Exception:  # never fail a command over a count
+        total = 0
+    sample = (
+        "YouTube · Instagram · TikTok · Facebook · X · Reddit · Vimeo · "
+        "SoundCloud · Dailymotion · Twitch · Bilibili · Odysee · news sites · "
+        "direct links"
+    )
+    text = (
+        "<b>Supported sites</b>\n\n"
+        f"yt-dlp in this build knows <b>{total or '1,800+'}</b> extractors.\n\n"
+        f"<i>{sample}</i>\n\n"
+        "Send any link from those sites and pick a format. If a site needs a "
+        "login, add a cookies.txt and set COOKIES_FILE."
     )
     await update.effective_message.reply_text(
         text, parse_mode=ParseMode.HTML, link_preview_options=LinkPreviewOptions(is_disabled=True)
@@ -259,7 +297,7 @@ async def on_link(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 
     match = URL_RE.search(message.text)
     if not match:
-        await message.reply_text("🔗 Send me a video link, e.g. https://youtu.be/dQw4w9WgXcQ")
+        await message.reply_text("🔗 Send me a link — YouTube, Instagram, TikTok, X, Reddit, or any site yt-dlp supports.")
         return
     url = match.group(0)
 
@@ -596,6 +634,7 @@ def main() -> None:
 
     app.add_handler(CommandHandler("start", cmd_start))
     app.add_handler(CommandHandler("help", cmd_help))
+    app.add_handler(CommandHandler("sites", cmd_sites))
     app.add_handler(CommandHandler("version", cmd_version))
     app.add_handler(CallbackQueryHandler(on_button))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, on_link))
