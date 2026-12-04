@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import base64
+import binascii
 import os
 import re
 from dataclasses import dataclass
@@ -60,6 +62,27 @@ def load_settings() -> Settings:
     Path(work_dir).mkdir(parents=True, exist_ok=True)
 
     cookies = (os.getenv("COOKIES_FILE") or "").strip()
+    cookies_b64 = (os.getenv("COOKIES_B64") or "").strip()
+
+    # Hosts with an ephemeral disk (Render, containers) wipe cookies.txt on every
+    # restart, so the file can also arrive base64-encoded in an env var. It is
+    # written into WORK_DIR at startup and used exactly like COOKIES_FILE.
+    if cookies_b64 and not cookies:
+        try:
+            raw = base64.b64decode(cookies_b64, validate=False)
+        except (binascii.Error, ValueError) as exc:
+            raise SystemExit(f"COOKIES_B64 is not valid base64: {exc}") from exc
+        if not raw.strip() or b"\t" not in raw:
+            raise SystemExit(
+                "COOKIES_B64 decoded, but it does not look like a Netscape "
+                "cookies.txt (no tab-separated columns). Export it again with a "
+                "'Get cookies.txt' browser extension."
+            )
+        cookie_path = Path(work_dir) / "cookies.txt"
+        cookie_path.write_bytes(raw)
+        cookie_path.chmod(0o600)
+        cookies = str(cookie_path)
+
     if cookies and not Path(cookies).is_file():
         raise SystemExit(f"COOKIES_FILE points to a missing file: {cookies}")
 

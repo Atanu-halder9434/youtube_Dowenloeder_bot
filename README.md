@@ -119,6 +119,25 @@ codec, then to a single muxed file — that last step is what makes sites like X
 Reddit and news portals work, because they serve one file instead of separate
 video and audio streams.
 
+### Cookies on a hosted bot — whose account is it?
+
+The cookies are **yours, the bot owner's**. There is one `cookies.txt` on the
+server and every user of the bot downloads through it. Users never upload
+anything.
+
+| Where the bot runs | How to give it cookies |
+|:--|:--|
+| Your PC, a VPS, a phone | put the file anywhere, set `COOKIES_FILE=/path/cookies.txt` |
+| Render, Docker, any host with an ephemeral disk | `base64 -w0 cookies.txt`, paste the output into `COOKIES_B64` — the bot writes the file into `WORK_DIR` on every start |
+
+Two rules that matter:
+
+- **Use a throwaway account**, not your main Instagram/Facebook/Google login.
+  Cookies are a full session; if the account gets locked, every download through
+  it stops working.
+- **Cookies expire.** When Instagram/TikTok suddenly says "login required" again,
+  export a fresh `cookies.txt` and replace the env var.
+
 ---
 
 ## 🚀 Quick start
@@ -198,7 +217,8 @@ Everything lives in `.env` — no code editing needed.
 | `MAX_FILE_MB` | `50` | 📦 biggest file the bot will upload |
 | `MAX_CONCURRENT` | `2` | 🧵 downloads running at the same time |
 | `WORK_DIR` | `/tmp/ytbot` | 🗃️ temp folder, emptied after each job |
-| `COOKIES_FILE` | — | 🍪 `cookies.txt` for age-restricted / members-only videos |
+| `COOKIES_FILE` | — | 🍪 `cookies.txt` for age-restricted videos and Instagram / TikTok / X |
+| `COOKIES_B64` | — | 🍪 same cookies, base64 — for hosts that wipe the disk |
 | `PROXY` | — | 🌐 proxy URL passed to yt-dlp |
 | `BOT_API_BASE_URL` | — | 🖥️ local Bot API server → **2 GB uploads** |
 | `ALLOWED_USER_IDS` | — | 👥 comma-separated Telegram ids; empty = public |

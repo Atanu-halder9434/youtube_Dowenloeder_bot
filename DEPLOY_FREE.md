@@ -44,6 +44,21 @@ Small, but it runs — with the right settings.
 The bot binds `$PORT` automatically when Render provides one, so it counts as a
 healthy web service. Nothing to configure.
 
+### Cookies on Render (the disk is wiped)
+
+Render throws away local files on every restart, so a `cookies.txt` you upload
+will vanish. Keep the cookies in an environment variable instead:
+
+```bash
+base64 -w0 cookies.txt          # copy the one long line it prints
+```
+
+Render → **Environment** → add `COOKIES_B64` = that line → save. The bot writes
+`/tmp/ytbot/cookies.txt` at startup and uses it automatically.
+
+These cookies belong to **your** account and are shared by every user of the bot,
+so use a throwaway account — see the README section "Cookies on a hosted bot".
+
 ### Keep it awake
 
 Render sleeps after 15 idle minutes, and a polling bot receives no HTTP traffic.
