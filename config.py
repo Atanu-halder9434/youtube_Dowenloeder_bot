@@ -3,10 +3,14 @@
 from __future__ import annotations
 
 import os
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
 from dotenv import load_dotenv
+
+# A bot token is exactly one colon: <digits>:<35 chars from A-Z a-z 0-9 _ ->
+TOKEN_RE = re.compile(r"^\d{5,12}:[A-Za-z0-9_-]{30,45}$")
 
 
 @dataclass(frozen=True)
@@ -37,11 +41,19 @@ def load_settings() -> Settings:
     """Read .env / environment and return validated settings."""
     load_dotenv()
 
-    token = (os.getenv("BOT_TOKEN") or "").strip()
+    token = (os.getenv("BOT_TOKEN") or "").strip().strip('"').strip("'")
     if not token:
         raise SystemExit(
-            "BOT_TOKEN is missing. Copy .env.example to .env and put your "
-            "token from @BotFather in it."
+            "BOT_TOKEN is missing. Copy .env.example to .env and paste the token "
+            "from @BotFather (send /newbot or /mybots -> API Token)."
+        )
+    if not TOKEN_RE.match(token):
+        raise SystemExit(
+            "BOT_TOKEN looks wrong: " + repr(token) + "\n"
+            "A token has exactly ONE colon and no spaces:\n"
+            "    <bot id>:<35 characters>      e.g. 8123456789:AAHxyz...\n"
+            "Common mistake: leaving the example number from .env.example in front,\n"
+            "which gives two colons. Paste only what @BotFather sent you."
         )
 
     work_dir = (os.getenv("WORK_DIR") or "/tmp/ytbot").strip()

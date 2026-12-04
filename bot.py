@@ -21,7 +21,7 @@ from typing import Any, Optional
 
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, LinkPreviewOptions, Update
 from telegram.constants import ChatAction, ParseMode
-from telegram.error import TelegramError
+from telegram.error import InvalidToken, TelegramError
 from telegram.ext import (
     Application,
     ApplicationBuilder,
@@ -35,7 +35,7 @@ from telegram.ext import (
 import downloader
 from config import Settings, load_settings
 
-__version__ = "1.0.1"
+__version__ = "1.0.2"
 
 log = logging.getLogger("ytbot")
 URL_RE = re.compile(r"https?://[^\s<>\"']+")
@@ -604,7 +604,15 @@ def main() -> None:
     _start_health_server()
 
     log.info("Polling for updates…")
-    app.run_polling(allowed_updates=Update.ALL_TYPES, drop_pending_updates=True)
+    try:
+        app.run_polling(allowed_updates=Update.ALL_TYPES, drop_pending_updates=True)
+    except InvalidToken:
+        log.error(
+            "Telegram rejected the token. Open @BotFather -> /mybots -> your bot -> "
+            "API Token and paste it into .env (one colon, no spaces). If the token "
+            "was shared anywhere, use /revoke first."
+        )
+        raise SystemExit(1) from None
 
 
 if __name__ == "__main__":
