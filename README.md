@@ -91,6 +91,24 @@ No ads. No shady download sites. No API keys. Runs on your own machine.
 
 > **Format preference:** the selector asks for `avc1` (H.264) + `mp4a` (AAC) first, then falls back to any codec. That is why the output plays everywhere instead of only in VLC.
 
+### Sizes are checked before the download, not after
+
+Every button shows the estimated size, and a `⚠️` marks the ones Telegram will
+refuse. If you pick one of those, the bot does not waste ten minutes downloading
+600 MB and then give up — it picks the **best quality that fits** and tells you:
+
+```
+ℹ️ 4K / best would be about 610.0 MB — over the 50 MB limit.
+Downloading 480p (~30.0 MB) instead.
+```
+
+If even the smallest video does not fit, it says so and points at MP3. Audio is
+checked the same way: a long video asked for at 320 kbps drops to 192 kbps, or is
+refused with the reason.
+
+The estimate is video + audio, because YouTube and most sites serve those as two
+separate streams — a 4K video stream alone looks small until you add the audio.
+
 ---
 
 ## 🌍 Supported sites

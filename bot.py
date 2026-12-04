@@ -35,7 +35,7 @@ from telegram.ext import (
 import downloader
 from config import Settings, load_settings
 
-__version__ = "1.1.0"
+__version__ = "1.2.0"
 
 log = logging.getLogger("ytbot")
 URL_RE = re.compile(r"https?://[^\s<>\"']+")
@@ -46,31 +46,35 @@ ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
 # small in-memory helpers
 # --------------------------------------------------------------------------- #
 class LinkStore:
-    """Short token -> URL, so callback data stays under Telegram's 64 bytes."""
+    """Short token -> (URL, probed info), so callback data stays under 64 bytes.
+
+    The probed info travels with the token so the job knows the estimated size
+    of every quality before it starts downloading anything.
+    """
 
     def __init__(self, ttl: int = 3600) -> None:
         self._ttl = ttl
-        self._data: dict[str, tuple[str, float]] = {}
+        self._data: dict[str, tuple[str, Any, float]] = {}
 
-    def put(self, url: str) -> str:
+    def put(self, url: str, info: Any = None) -> str:
         self._purge()
         token = secrets.token_urlsafe(6)
-        self._data[token] = (url, time.monotonic() + self._ttl)
+        self._data[token] = (url, info, time.monotonic() + self._ttl)
         return token
 
-    def get(self, token: str) -> Optional[str]:
+    def get(self, token: str) -> Optional[tuple[str, Any]]:
         item = self._data.get(token)
         if not item:
             return None
-        url, expires = item
+        url, info, expires = item
         if time.monotonic() > expires:
             self._data.pop(token, None)
             return None
-        return url
+        return url, info
 
     def _purge(self) -> None:
         now = time.monotonic()
-        for token in [k for k, (_, exp) in self._data.items() if exp < now]:
+        for token in [k for k, (_, _, exp) in self._data.items() if exp < now]:
             self._data.pop(token, None)
 
 
@@ -176,19 +180,31 @@ def _caption(info: downloader.MediaInfo, settings: Settings) -> str:
     return "\n".join(parts)
 
 
-def _menu(token: str) -> InlineKeyboardMarkup:
+def _menu(token: str, info: Any = None, settings: Any = None) -> InlineKeyboardMarkup:
+    """Format keyboard, with the estimated size on every button when known."""
+
     def btn(label: str, data: str) -> InlineKeyboardButton:
         return InlineKeyboardButton(label, callback_data=data)
 
+    sizes = getattr(info, "sizes", None) or {}
+    limit = settings.max_file_mb * 1024 * 1024 if settings else 0
+
+    def label(text: str, height: str) -> str:
+        est = sizes.get(height)
+        if not est:
+            return text
+        shown = downloader.human_size(est).replace(" ", "")
+        return f"{text} · {shown}" + (" ⚠️" if limit and est > limit else "")
+
     rows = [
         [
-            btn("🎬 1080p", f"v:1080:{token}"),
-            btn("🎬 720p", f"v:720:{token}"),
-            btn("🎬 480p", f"v:480:{token}"),
+            btn(label("🎬 1080p", "1080"), f"v:1080:{token}"),
+            btn(label("🎬 720p", "720"), f"v:720:{token}"),
+            btn(label("🎬 480p", "480"), f"v:480:{token}"),
         ],
         [
-            btn("🎬 360p", f"v:360:{token}"),
-            btn("🎬 4K / Best", f"v:best:{token}"),
+            btn(label("🎬 360p", "360"), f"v:360:{token}"),
+            btn(label("🎬 4K", "best"), f"v:best:{token}"),
             btn("🖼 Thumbnail", f"t:0:{token}"),
         ],
         [
@@ -198,6 +214,17 @@ def _menu(token: str) -> InlineKeyboardMarkup:
         [btn("✖️ Close", f"x:0:{token}")],
     ]
     return InlineKeyboardMarkup(rows)
+
+
+def _quality_name(quality: str) -> str:
+    return "4K / best" if str(quality).lower() in {"best", "max"} else f"{quality}p"
+
+
+def _audio_estimate(duration: int, kbps: str) -> int | None:
+    """MP3 size = bitrate x duration."""
+    if not duration or not str(kbps).isdigit():
+        return None
+    return int(int(kbps) * 1000 / 8 * duration)
 
 
 def _cancel_kb(job_id: str) -> InlineKeyboardMarkup:
@@ -309,9 +336,9 @@ async def on_link(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         await _safe_edit(note, f"❌ {_short_error(exc)}")
         return
 
-    token = context.bot_data["links"].put(url)
+    token = context.bot_data["links"].put(url, info)
     caption = _caption(info, settings)
-    keyboard = _menu(token)
+    keyboard = _menu(token, info, settings)
 
     tmp_dir = tempfile.mkdtemp(dir=settings.work_dir, prefix="preview-")
     try:
@@ -371,20 +398,22 @@ async def on_button(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
             await query.answer("Nothing to cancel.")
         return
 
-    url = context.bot_data["links"].get(token)
-    if not url:
+    entry = context.bot_data["links"].get(token)
+    if not entry:
         await query.answer("This menu expired — send the link again.", show_alert=True)
         return
+    url, info = entry
 
     await query.answer()
     chat_id = query.message.chat_id
-    await start_job(context, chat_id, url, action, quality)
+    await start_job(context, chat_id, url, info, action, quality)
 
 
 async def start_job(
     context: ContextTypes.DEFAULT_TYPE,
     chat_id: int,
     url: str,
+    info: Any,
     action: str,
     quality: str,
 ) -> None:
@@ -404,7 +433,7 @@ async def start_job(
     job.message_id = status.message_id
 
     context.application.create_task(
-        _run_job(context, job_id, job, status, url, action, quality)
+        _run_job(context, job_id, job, status, url, info, action, quality)
     )
 
 
@@ -414,6 +443,7 @@ async def _run_job(
     job: Job,
     status: Any,
     url: str,
+    info: Any,
     action: str,
     quality: str,
 ) -> None:
@@ -442,20 +472,70 @@ async def _run_job(
             await _safe_delete(status)
             return
 
+        # ---- size check BEFORE downloading anything ----
+        limit = settings.max_file_mb * 1024 * 1024
+        chosen = quality
+        note = ""
+
+        if action == "v":
+            sizes = getattr(info, "sizes", None) or {}
+            chosen, est, wanted = downloader.fit_quality(sizes, quality, limit)
+            if chosen is None:
+                await _safe_edit(
+                    status,
+                    f"❌ {_quality_name(quality)} is about "
+                    f"{downloader.human_size(wanted or 0)} and no smaller quality fits "
+                    f"the {settings.max_file_mb} MB limit.\n"
+                    "Try 🎵 MP3 instead — audio is much smaller.",
+                    reply_markup=None,
+                )
+                return
+            if chosen != quality:
+                note = (
+                    f"ℹ️ {_quality_name(quality)} would be about "
+                    f"{downloader.human_size(wanted or 0)} — over the "
+                    f"{settings.max_file_mb} MB limit.\n"
+                    f"Downloading {_quality_name(chosen)} "
+                    f"(~{downloader.human_size(est or 0)}) instead."
+                )
+        elif action == "a":
+            duration = int(getattr(info, "duration", 0) or 0)
+            est = _audio_estimate(duration, quality)
+            if est and est > limit:
+                alt = _audio_estimate(duration, "192")
+                if alt and alt <= limit:
+                    chosen = "192"
+                    note = (
+                        f"ℹ️ MP3 {quality}k would be about {downloader.human_size(est)} — "
+                        f"over the {settings.max_file_mb} MB limit.\n"
+                        f"Downloading MP3 192k (~{downloader.human_size(alt)}) instead."
+                    )
+                else:
+                    await _safe_edit(
+                        status,
+                        f"❌ MP3 {quality}k would be about {downloader.human_size(est)}, "
+                        f"over the {settings.max_file_mb} MB limit.\n"
+                        "This video is too long for an audio file at this limit.",
+                        reply_markup=None,
+                    )
+                    return
+
+        if note:
+            await context.bot.send_message(job.chat_id, note)
+
         reporter = ProgressReporter(loop, job, status, action)
         async with semaphore:
             result = await asyncio.to_thread(
                 downloader.download_media,
                 url,
                 "audio" if action == "a" else "video",
-                quality,
+                chosen,
                 out_dir,
                 settings,
                 reporter,
                 job.cancel,
             )
 
-        limit = settings.max_file_mb * 1024 * 1024
         if result.filesize > limit:
             await _safe_edit(
                 status,

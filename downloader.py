@@ -10,7 +10,7 @@ import os
 import shutil
 import subprocess
 import urllib.request
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Callable
 from urllib.parse import urlparse
 
@@ -46,6 +46,8 @@ class MediaInfo:
     domain: str = ""          # "instagram.com"
     is_playlist: bool = False
     entry_count: int = 0
+    # height ("360".."2160", "best") -> estimated bytes of video + audio
+    sizes: dict[str, int] = field(default_factory=dict)
 
 
 @dataclass
@@ -185,6 +187,92 @@ def _pick_media(out_dir: str) -> str:
 # --------------------------------------------------------------------------- #
 # public API
 # --------------------------------------------------------------------------- #
+def _fmt_size(fmt: dict, duration: int) -> int | None:
+    """Bytes for one format: exact size, approximate size, or bitrate x duration."""
+    size = fmt.get("filesize") or fmt.get("filesize_approx")
+    if size:
+        return int(size)
+    tbr = fmt.get("tbr")
+    if tbr and duration:
+        return int(float(tbr) * 1000 / 8 * duration)
+    return None
+
+
+def estimate_video_sizes(info: dict) -> dict[str, int]:
+    """height -> estimated bytes of the best video at that height plus audio.
+
+    YouTube and most sites serve video and audio separately, so the real file is
+    video + best audio. Without this the 4K button looks like it fits and the
+    user waits for a 600 MB download that Telegram then refuses.
+    """
+    formats = info.get("formats") or []
+    duration = int(info.get("duration") or 0)
+
+    best_audio = 0
+    for f in formats:
+        if f.get("vcodec") in (None, "none") and f.get("acodec") not in (None, "none"):
+            best_audio = max(best_audio, _fmt_size(f, duration) or 0)
+
+    sizes: dict[str, int] = {}
+    for f in formats:
+        height = f.get("height")
+        if not height or f.get("vcodec") in (None, "none"):
+            continue
+        size = _fmt_size(f, duration)
+        if not size:
+            continue
+        muxed = f.get("acodec") not in (None, "none")
+        total = size if muxed else size + best_audio
+        key = str(int(height))
+        sizes[key] = max(sizes.get(key, 0), total)
+
+    if sizes:
+        sizes["best"] = max(sizes.values())
+    return sizes
+
+
+def fit_quality(
+    sizes: dict[str, int], quality: str, limit_bytes: int
+) -> tuple[str | None, int | None, int | None]:
+    """Pick a quality that fits `limit_bytes`.
+
+    Returns (quality_to_use, estimated_bytes, size_of_what_was_asked).
+    quality_to_use is None when nothing fits at all.
+    """
+    if not sizes:
+        return quality, None, None        # unknown sizes: try the request as-is
+
+    wanted = "best" if str(quality).lower() in {"best", "max"} else str(quality)
+    requested_size = sizes.get(wanted)
+
+    heights = sorted(
+        (int(k), v) for k, v in sizes.items() if k.isdigit()
+    )
+
+    if wanted == "best":
+        if requested_size and requested_size <= limit_bytes:
+            return "best", requested_size, requested_size
+        fitting = [(h, size) for h, size in heights if size <= limit_bytes]
+        if fitting:
+            h, size = fitting[-1]           # biggest that fits
+            return str(h), size, requested_size
+        return None, None, requested_size
+
+    try:
+        height = int(wanted)
+    except ValueError:
+        return quality, requested_size, requested_size
+
+    if requested_size is not None and requested_size <= limit_bytes:
+        return wanted, requested_size, requested_size
+
+    fitting = [(h, size) for h, size in heights if h <= height and size <= limit_bytes]
+    if fitting:
+        h, size = fitting[-1]
+        return str(h), size, requested_size
+    return None, None, requested_size
+
+
 def probe(url: str, settings: Any) -> MediaInfo:
     """Read metadata for a link without downloading it."""
     opts = _base_opts(settings) | {"skip_download": True}
@@ -214,6 +302,7 @@ def probe(url: str, settings: Any) -> MediaInfo:
         domain=domain,
         is_playlist=is_playlist,
         entry_count=len(entries),
+        sizes=estimate_video_sizes(info),
     )
 
 
