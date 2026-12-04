@@ -35,7 +35,7 @@ from telegram.ext import (
 import downloader
 from config import Settings, load_settings
 
-__version__ = "1.0.0"
+__version__ = "1.0.1"
 
 log = logging.getLogger("ytbot")
 URL_RE = re.compile(r"https?://[^\s<>\"']+")
@@ -521,6 +521,44 @@ async def on_error(update: object, context: ContextTypes.DEFAULT_TYPE) -> None:
     log.error("unhandled error", exc_info=context.error)
 
 
+def _start_health_server() -> None:
+    """Bind $PORT with a tiny HTTP server.
+
+    Free PaaS platforms (Render, Koyeb) only accept a *web service*, so the bot
+    must answer HTTP on the port they give us. The bot itself still uses long
+    polling — this endpoint exists so the platform sees a healthy service and
+    so an uptime pinger can keep the instance awake.
+    """
+    port = (os.getenv("PORT") or "").strip()
+    if not port:
+        return
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:  # noqa: N802
+            body = f"ok v{__version__}".encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_HEAD(self) -> None:  # noqa: N802
+            self.send_response(200)
+            self.end_headers()
+
+        def log_message(self, *args: Any) -> None:  # silence request logs
+            return
+
+    try:
+        server = ThreadingHTTPServer(("0.0.0.0", int(port)), Handler)
+    except OSError as exc:
+        log.error("Could not bind port %s: %s", port, exc)
+        return
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    log.info("Health server listening on 0.0.0.0:%s", port)
+
+
 # --------------------------------------------------------------------------- #
 # entry point
 # --------------------------------------------------------------------------- #
@@ -562,6 +600,8 @@ def main() -> None:
     app.add_handler(CallbackQueryHandler(on_button))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, on_link))
     app.add_error_handler(on_error)
+
+    _start_health_server()
 
     log.info("Polling for updates…")
     app.run_polling(allowed_updates=Update.ALL_TYPES, drop_pending_updates=True)

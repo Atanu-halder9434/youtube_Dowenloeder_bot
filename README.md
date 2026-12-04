@@ -6,7 +6,7 @@
 
 No ads. No shady download sites. No API keys. Runs on your own machine.
 
-> 🖥️ **Want it online 24x7 for ₹0?** Follow [DEPLOY_FREE.md](DEPLOY_FREE.md) — Oracle Always Free, GCP e2-micro, or an old phone with Termux.
+> 🖥️ **Want it online 24x7 for ₹0?** Follow [DEPLOY_FREE.md](DEPLOY_FREE.md) — Render (no card), Oracle Always Free, GCP e2-micro, or an old phone with Termux.
 
 [![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org/)
 [![python-telegram-bot](https://img.shields.io/badge/python--telegram--bot-21%2B-2CA5E0?style=for-the-badge&logo=telegram&logoColor=white)](https://python-telegram-bot.org/)

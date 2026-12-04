@@ -18,6 +18,57 @@ Telegram, so it needs more than the "free Telegram bot hosting" panels give you.
 
 ---
 
+## Option 0 — Render (online, no credit card)
+
+The only online platform that gives a working free web service without a card.
+Small, but it runs — with the right settings.
+
+| | |
+|---|---|
+| RAM / CPU | **512 MB**, less than 1 CPU |
+| Disk | ephemeral (wiped on every restart) |
+| Free hours | 750 instance hours per month |
+| Cost | ₹0, **no card** |
+| Catch | spins down after **15 minutes** without traffic; wakes in ~1 minute |
+
+### Deploy
+
+1. Push this repo to GitHub (already done).
+2. Go to [render.com](https://render.com) → sign up with GitHub (no card).
+3. **New → Blueprint** → pick this repository → **Apply**.
+   `render.yaml` in the repo already sets the plan, region, health check and env vars.
+4. In the service → **Environment** → set `BOT_TOKEN` to your BotFather token → save.
+5. Wait for the build (ffmpeg installs inside the image), then open the service URL.
+   You should see `ok v1.0.1`.
+
+The bot binds `$PORT` automatically when Render provides one, so it counts as a
+healthy web service. Nothing to configure.
+
+### Keep it awake
+
+Render sleeps after 15 idle minutes, and a polling bot receives no HTTP traffic.
+Add a free pinger so it never sleeps:
+
+1. Sign up at [cron-job.org](https://cron-job.org) or [UptimeRobot](https://uptimerobot.com) (both free, no card).
+2. Create a monitor for `https://<your-service>.onrender.com/` every **10 minutes**.
+3. Done — the ping keeps the instance running and the bot keeps polling Telegram.
+
+### What actually works on 512 MB
+
+| Format | Works? | Note |
+|---|---|---|
+| 360p / 480p | yes | fast, safe |
+| 720p | yes | usually fine, set `MAX_CONCURRENT=1` |
+| 1080p | sometimes | ffmpeg may get killed on a long video |
+| 4K | no | not enough RAM |
+| MP3 320k | yes | audio-only is light |
+| Thumbnail | yes | tiny |
+
+> The 50 MB Telegram upload limit still applies, and 750 instance hours is about
+> 31 days of one always-on service — enough for one bot, not for two.
+
+---
+
 ## Option 1 — Oracle Cloud Always Free (best)
 
 A real always-on VM, free for the life of the account.
@@ -169,8 +220,11 @@ sudo chmod +x /etc/cron.weekly/ytdl-update
 
 | Option | Cost | RAM | Always on | Card needed | Verdict |
 |---|---|---|---|---|---|
+| Render (free web service) | ₹0 | 512 MB | with a pinger | **no** | online, small |
 | Oracle Always Free | ₹0 | 12 GB | yes | yes (verify) | **best** |
 | GCP e2-micro | ₹0 | 1 GB | yes | yes | good, 4K tight |
 | Old Android + Termux | ₹0 | phone | home only | no | free-est |
 | Raspberry Pi / old laptop | ₹0 | varies | home only | no | reliable |
 | 256 MB bot-hosting panels | ₹0 | 256 MB | yes | no | **too small for this bot** |
+| Koyeb free instance | ₹0 | 512 MB | scales to zero | **yes** ($29 hold) | no |
+| Hugging Face Spaces | ₹0 | 16 GB | sleeps 48 h | no | Docker Spaces need PRO now |
