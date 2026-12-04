@@ -1,0 +1,8 @@
+.env
+cookies.txt
+__pycache__/
+*.pyc
+*.mp4
+*.mp3
+*.jpg
+*.webp

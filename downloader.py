@@ -1,0 +1,317 @@
+"""yt-dlp wrapper: probe a link, fetch its thumbnail, download video or audio.
+
+All functions here are blocking (network + disk). The bot calls them through
+``asyncio.to_thread`` so the Telegram event loop stays responsive.
+"""
+
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+import urllib.request
+from dataclasses import dataclass
+from typing import Any, Callable
+from urllib.parse import urlparse
+
+import yt_dlp
+from yt_dlp.utils import DownloadError
+
+MEDIA_EXTS = {
+    ".mp4", ".mkv", ".webm", ".mov", ".m4v",
+    ".mp3", ".m4a", ".opus", ".ogg", ".flac", ".wav",
+}
+IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".webp"}
+
+USER_AGENT = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/124.0 Safari/537.36"
+)
+
+
+class DownloadCancelled(Exception):
+    """Raised when the user presses the Cancel button mid-download."""
+
+
+@dataclass
+class MediaInfo:
+    url: str
+    video_id: str
+    title: str
+    uploader: str
+    duration: int
+    is_live: bool
+    thumbnail: str | None
+
+
+@dataclass
+class DownloadResult:
+    path: str
+    title: str
+    uploader: str
+    duration: int
+    width: int | None
+    height: int | None
+    filesize: int
+    thumbnail: str | None          # full resolution cover, jpg when possible
+    small_thumbnail: str | None    # <= 320px jpg, safe to attach to Telegram
+
+
+# --------------------------------------------------------------------------- #
+# helpers
+# --------------------------------------------------------------------------- #
+def human_size(num: float | int | None) -> str:
+    """1536 -> '1.5 KB'."""
+    if not num:
+        return "0 B"
+    size = float(num)
+    for unit in ("B", "KB", "MB", "GB", "TB"):
+        if size < 1024 or unit == "TB":
+            return f"{size:.1f} {unit}" if unit != "B" else f"{int(size)} B"
+        size /= 1024
+    return f"{size:.1f} TB"
+
+
+def ffmpeg_available() -> bool:
+    return shutil.which("ffmpeg") is not None
+
+
+def video_format(quality: str) -> str:
+    """Build a yt-dlp format string.
+
+    The first choice prefers H.264 + AAC inside MP4, which every phone and
+    Telegram client plays without re-encoding. Fallbacks pick any codec.
+    """
+    q = (quality or "best").strip().lower()
+    if q in {"best", "max"}:
+        return (
+            "bv*[vcodec^=avc1]+ba[acodec^=mp4a]/"
+            "bv*+ba/b"
+        )
+    try:
+        height = int(q)
+    except ValueError:
+        height = 1080
+    height = max(144, min(height, 4320))
+    return (
+        f"bv*[height<={height}][vcodec^=avc1]+ba[acodec^=mp4a]/"
+        f"bv*[height<={height}]+ba/"
+        f"b[height<={height}]/"
+        f"bv*+ba/b"
+    )
+
+
+def _base_opts(settings: Any) -> dict:
+    opts: dict[str, Any] = {
+        "quiet": True,
+        "no_warnings": True,
+        "noprogress": True,
+        "noplaylist": True,
+        "retries": 5,
+        "fragment_retries": 5,
+        "socket_timeout": 30,
+        "concurrent_fragment_downloads": 4,
+        "trim_file_name": 120,
+        "http_headers": {"User-Agent": USER_AGENT},
+    }
+    if getattr(settings, "cookies_file", None):
+        opts["cookiefile"] = settings.cookies_file
+    if getattr(settings, "proxy", None):
+        opts["proxy"] = settings.proxy
+    return opts
+
+
+def _first_video(info: dict) -> dict:
+    """A playlist link should still give us one item instead of 200."""
+    if info.get("_type") in {"playlist", "multi_video"}:
+        for entry in info.get("entries") or []:
+            if entry:
+                return entry
+        raise DownloadError("This playlist has no downloadable video.")
+    return info
+
+
+def _ffmpeg(args: list[str]) -> bool:
+    if not ffmpeg_available():
+        return False
+    try:
+        proc = subprocess.run(
+            ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", *args],
+            capture_output=True,
+            timeout=120,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return proc.returncode == 0 and os.path.getsize(args[-1]) > 0
+
+
+def _to_jpg(src: str, dst: str, max_width: int | None = None) -> str | None:
+    """Convert any image to jpg, optionally downscaled to max_width."""
+    args: list[str] = ["-i", src]
+    if max_width:
+        args += ["-vf", f"scale='min({max_width},iw)':-2"]
+    args += ["-q:v", "4", dst]
+    return dst if _ffmpeg(args) else None
+
+
+def _image_files(out_dir: str) -> list[str]:
+    found = [
+        os.path.join(out_dir, name)
+        for name in os.listdir(out_dir)
+        if os.path.splitext(name)[1].lower() in IMAGE_EXTS
+    ]
+    return sorted(found, key=lambda p: os.path.getsize(p), reverse=True)
+
+
+def _pick_media(out_dir: str) -> str:
+    files = [
+        os.path.join(out_dir, name)
+        for name in os.listdir(out_dir)
+        if os.path.splitext(name)[1].lower() in MEDIA_EXTS
+    ]
+    files = [f for f in files if os.path.getsize(f) > 0]
+    if not files:
+        raise DownloadError("yt-dlp finished but produced no media file.")
+    return max(files, key=os.path.getsize)
+
+
+# --------------------------------------------------------------------------- #
+# public API
+# --------------------------------------------------------------------------- #
+def probe(url: str, settings: Any) -> MediaInfo:
+    """Read metadata for a link without downloading it."""
+    opts = _base_opts(settings) | {"skip_download": True}
+    with yt_dlp.YoutubeDL(opts) as ydl:
+        info = _first_video(ydl.extract_info(url, download=False))
+
+    return MediaInfo(
+        url=url,
+        video_id=str(info.get("id") or ""),
+        title=(info.get("title") or "Untitled").strip(),
+        uploader=(info.get("uploader") or info.get("channel") or "").strip(),
+        duration=int(info.get("duration") or 0),
+        is_live=bool(info.get("is_live")),
+        thumbnail=info.get("thumbnail"),
+    )
+
+
+def fetch_thumbnail(
+    thumb_url: str | None,
+    out_dir: str,
+    name: str = "cover",
+) -> str | None:
+    """Download a thumbnail URL and return a local jpg (or the raw file)."""
+    if not thumb_url:
+        return None
+    os.makedirs(out_dir, exist_ok=True)
+    try:
+        request = urllib.request.Request(thumb_url, headers={"User-Agent": USER_AGENT})
+        with urllib.request.urlopen(request, timeout=30) as response:
+            data = response.read()
+    except Exception:  # network hiccup: a preview image is not worth failing over
+        return None
+    if not data:
+        return None
+
+    ext = os.path.splitext(urlparse(thumb_url).path)[1].lower() or ".jpg"
+    raw = os.path.join(out_dir, f"{name}{ext}")
+    with open(raw, "wb") as handle:
+        handle.write(data)
+
+    if ext in {".jpg", ".jpeg"}:
+        return raw
+    jpg = os.path.join(out_dir, f"{name}.jpg")
+    return _to_jpg(raw, jpg) or raw
+
+
+def download_media(
+    url: str,
+    mode: str,
+    quality: str,
+    out_dir: str,
+    settings: Any,
+    progress: Callable[[dict], None] | None = None,
+    cancel_event: Any | None = None,
+) -> DownloadResult:
+    """Download `url` as video or mp3 into `out_dir`.
+
+    mode: "video" | "audio"
+    quality: video height ("1080", "720", ... , "best") or mp3 bitrate ("320")
+    """
+    os.makedirs(out_dir, exist_ok=True)
+
+    def hook(status: dict) -> None:
+        if cancel_event is not None and cancel_event.is_set():
+            raise DownloadCancelled()
+        if progress is not None:
+            progress(status)
+
+    opts = _base_opts(settings)
+    opts.update(
+        {
+            "outtmpl": os.path.join(out_dir, "%(title).110B [%(id)s].%(ext)s"),
+            "writethumbnail": True,
+            "progress_hooks": [hook],
+            "overwrites": True,
+            "continuedl": True,
+        }
+    )
+
+    if mode == "audio":
+        opts["format"] = "bestaudio/best"
+        opts["postprocessors"] = [
+            {
+                "key": "FFmpegExtractAudio",
+                "preferredcodec": "mp3",
+                "preferredquality": str(quality if quality.isdigit() else "192"),
+            }
+        ]
+    else:
+        opts["format"] = video_format(quality)
+        opts["merge_output_format"] = "mp4"
+
+    with yt_dlp.YoutubeDL(opts) as ydl:
+        raw_info = ydl.extract_info(url, download=True)
+    info = _first_video(raw_info or {})
+
+    if cancel_event is not None and cancel_event.is_set():
+        raise DownloadCancelled()
+
+    path = _pick_media(out_dir)
+    requested = (info.get("requested_downloads") or [{}])[0]
+
+    # Cover art: the largest image yt-dlp wrote next to the media file.
+    thumbnail = None
+    small_thumbnail = None
+    images = _image_files(out_dir)
+    if images:
+        src = images[0]
+        if os.path.splitext(src)[1].lower() in {".jpg", ".jpeg"}:
+            thumbnail = src
+        else:
+            thumbnail = _to_jpg(src, os.path.join(out_dir, "cover.jpg")) or src
+        small_thumbnail = _to_jpg(
+            thumbnail, os.path.join(out_dir, "cover_small.jpg"), max_width=320
+        )
+
+    return DownloadResult(
+        path=path,
+        title=(info.get("title") or "Untitled").strip(),
+        uploader=(info.get("uploader") or info.get("channel") or "").strip(),
+        duration=int(info.get("duration") or 0),
+        width=info.get("width") or requested.get("width"),
+        height=info.get("height") or requested.get("height"),
+        filesize=os.path.getsize(path),
+        thumbnail=thumbnail,
+        small_thumbnail=small_thumbnail,
+    )
+
+
+def download_thumbnail_file(url: str, out_dir: str, settings: Any) -> tuple[str, str]:
+    """Return (local_path, title) for the best thumbnail of a link."""
+    info = probe(url, settings)
+    os.makedirs(out_dir, exist_ok=True)
+    path = fetch_thumbnail(info.thumbnail, out_dir, name="thumbnail")
+    if not path:
+        raise DownloadError("This video has no downloadable thumbnail.")
+    return path, info.title

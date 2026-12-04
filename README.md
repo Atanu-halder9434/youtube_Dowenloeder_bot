@@ -1,0 +1,269 @@
+<div align="center">
+
+# 🎬 YouTube Downloader Bot
+
+**Paste any link → get Video (up to 4K), MP3 audio, or the full-resolution thumbnail — right inside Telegram.**
+
+No ads. No shady download sites. No API keys. Runs on your own machine.
+
+[![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org/)
+[![python-telegram-bot](https://img.shields.io/badge/python--telegram--bot-21%2B-2CA5E0?style=for-the-badge&logo=telegram&logoColor=white)](https://python-telegram-bot.org/)
+[![yt-dlp](https://img.shields.io/badge/powered%20by-yt--dlp-FF0000?style=for-the-badge&logo=youtube&logoColor=white)](https://github.com/yt-dlp/yt-dlp)
+[![ffmpeg](https://img.shields.io/badge/needs-ffmpeg-007808?style=for-the-badge&logo=ffmpeg&logoColor=white)](https://ffmpeg.org/)
+[![Status](https://img.shields.io/badge/status-working-brightgreen?style=for-the-badge)]()
+[![Version](https://img.shields.io/badge/version-1.0.0-blueviolet?style=for-the-badge)]()
+
+</div>
+
+---
+
+## 📚 Table of Contents
+
+| | |
+|---|---|
+| [✨ What it does](#-what-it-does) | [🚀 Quick start](#-quick-start) |
+| [🎛️ Formats you get](#️-formats-you-get) | [🐳 Run with Docker](#-run-with-docker) |
+| [⚙️ Settings](#️-settings) | [🗂️ Project structure](#️-project-structure) |
+| [🧠 How a download works](#-how-a-download-works) | [🩺 Troubleshooting](#-troubleshooting) |
+| [⚖️ Legal](#️-legal) | [📌 Version](#-version) |
+
+---
+
+## ✨ What it does
+
+<table>
+<tr>
+<td width="50%" valign="top">
+
+### 🎬 Video
+- 360p / 480p / 720p / 1080p / **4K-or-best**
+- Merged to **MP4 (H.264 + AAC)** — plays on every phone, TV and browser
+- `supports_streaming` on, so it seeks while downloading in Telegram
+
+</td>
+<td width="50%" valign="top">
+
+### 🎵 Audio
+- **MP3 320 kbps** or **192 kbps**
+- Title, artist and cover art attached automatically
+- Perfect for music, podcasts, lectures
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+
+### 🖼️ Thumbnail
+- **Highest resolution available**
+- Sent as a **file**, so Telegram never compresses it
+- Handy for re-uploads, edits, playlists
+
+</td>
+<td width="50%" valign="top">
+
+### ⚡ Nice touches
+- Live progress: percent, speed, ETA
+- ⛔ **Cancel** button on every job
+- Works with YouTube, Shorts, `youtu.be`, music.youtube **and every other yt-dlp site**
+- Playlist link → downloads only the first video
+- Auto-cleanup of temp files after every job
+
+</td>
+</tr>
+</table>
+
+---
+
+## 🎛️ Formats you get
+
+| Button | What happens | Typical file |
+|:--|:--|:--|
+| `🎬 1080p` | best video ≤1080p + best audio, merged | `.mp4` (H.264/AAC) |
+| `🎬 720p` | best video ≤720p + best audio, merged | `.mp4` |
+| `🎬 480p` | best video ≤480p + best audio, merged | `.mp4` |
+| `🎬 360p` | smallest watchable, fastest download | `.mp4` |
+| `🎬 4K / Best` | highest resolution the video offers | `.mp4` |
+| `🎵 MP3 320k` | audio only, converted to MP3 | `.mp3` |
+| `🎵 MP3 192k` | audio only, smaller file | `.mp3` |
+| `🖼 Thumbnail` | max-res thumbnail | `.jpg` |
+
+> **Format preference:** the selector asks for `avc1` (H.264) + `mp4a` (AAC) first, then falls back to any codec. That is why the output plays everywhere instead of only in VLC.
+
+---
+
+## 🚀 Quick start
+
+### 1️⃣ Requirements
+
+| Need | Why |
+|---|---|
+| 🐍 **Python 3.10+** | runs the bot |
+| 🎞️ **ffmpeg** on `PATH` | merges 1080p/4K video+audio, converts MP3 |
+| 🤖 **Bot token** from [@BotFather](https://t.me/BotFather) | talks to Telegram |
+
+### 2️⃣ Install
+
+```bash
+git clone https://github.com/Atanu-halder9434/youtube_Dowenloeder_bot.git
+cd youtube_Dowenloeder_bot
+
+python3 -m venv venv
+source venv/bin/activate          # Windows: venv\Scripts\activate
+
+pip install -r requirements.txt
+```
+
+### 3️⃣ Install ffmpeg
+
+```bash
+sudo apt install ffmpeg           # Debian / Ubuntu / Mint
+brew install ffmpeg               # macOS
+winget install Gyan.FFmpeg        # Windows
+```
+
+### 4️⃣ Add your token
+
+```bash
+cp .env.example .env
+nano .env                         # put BOT_TOKEN=123456:ABC... here
+```
+
+### 5️⃣ Run
+
+```bash
+python bot.py
+```
+
+```text
+2026-12-04 05:38:11 INFO ytbot: YouTube Downloader Bot v1.0.0 starting
+2026-12-04 05:38:11 INFO ytbot: Polling for updates…
+```
+
+Open your bot in Telegram → **Start** → paste a link → tap a format. Done. 🎉
+
+---
+
+## 🐳 Run with Docker
+
+```bash
+docker build -t ytdl-bot .
+
+docker run -d --restart unless-stopped \
+  --env-file .env \
+  -v "$PWD/cookies.txt:/app/cookies.txt:ro" \
+  ytdl-bot
+```
+
+The image ships **ffmpeg** already, so 1080p and MP3 work out of the box.
+
+---
+
+## ⚙️ Settings
+
+Everything lives in `.env` — no code editing needed.
+
+| Key | Default | What it does |
+|:--|:--|:--|
+| `BOT_TOKEN` | — | 🔑 token from @BotFather (**required**) |
+| `MAX_FILE_MB` | `50` | 📦 biggest file the bot will upload |
+| `MAX_CONCURRENT` | `2` | 🧵 downloads running at the same time |
+| `WORK_DIR` | `/tmp/ytbot` | 🗃️ temp folder, emptied after each job |
+| `COOKIES_FILE` | — | 🍪 `cookies.txt` for age-restricted / members-only videos |
+| `PROXY` | — | 🌐 proxy URL passed to yt-dlp |
+| `BOT_API_BASE_URL` | — | 🖥️ local Bot API server → **2 GB uploads** |
+| `ALLOWED_USER_IDS` | — | 👥 comma-separated Telegram ids; empty = public |
+| `LOG_LEVEL` | `INFO` | 📝 `INFO` or `DEBUG` |
+
+### 📦 About the 50 MB limit
+
+Telegram's cloud Bot API refuses uploads over **50 MB**, so a 1080p video usually fails there.
+
+| Option | How | Max |
+|:--|:--|:--|
+| 🌐 Cloud API | do nothing | 50 MB |
+| 🖥️ [Local Bot API server](https://github.com/tdlib/telegram-bot-api) | `.env` → `BOT_API_BASE_URL=http://localhost:8081/bot` and `MAX_FILE_MB=2000` | **2 GB** |
+
+When a file is too big the bot says so and suggests a lower quality — it never fails silently.
+
+---
+
+## 🗂️ Project structure
+
+```text
+youtube_downloader_bot/
+│
+├── 🎬 bot.py            Telegram handlers, format menu, progress bar, upload
+├── ⬇️ downloader.py     yt-dlp wrapper: probe · thumbnail · video/audio download
+├── ⚙️ config.py         .env settings, validation, local API URL normalisation
+│
+├── 📋 requirements.txt  python-telegram-bot · yt-dlp · python-dotenv
+├── 🐳 Dockerfile        ffmpeg + python:3.12-slim, ready to run
+├── 🔐 .env.example      every setting, documented
+└── 📖 README.md         you are here
+```
+
+---
+
+## 🧠 How a download works
+
+```text
+  ┌──────────┐   link    ┌──────────────┐   metadata   ┌────────────┐
+  │  👤 User │ ────────▶ │   bot.py     │ ───────────▶ │   yt-dlp   │
+  └──────────┘           └──────────────┘              └────────────┘
+        ▲                        │                            │
+        │   🎬 1080p / 🎵 MP3    │  probe + thumbnail         │
+        │   🖼 thumbnail         ▼                            ▼
+        │                 ┌──────────────┐   download   ┌────────────┐
+        └──────────────── │  format menu │ ───────────▶ │  ffmpeg    │
+             📤 file      └──────────────┘   merge/conv └────────────┘
+                                │                            │
+                                │  progress hook             │
+                                ▼                            ▼
+                          ┌──────────────┐            ┌────────────┐
+                          │ status edit  │            │  temp dir  │
+                          │ % · speed    │            │  (deleted) │
+                          └──────────────┘            └────────────┘
+```
+
+1. **Probe** — `yt-dlp` reads title, duration, uploader and thumbnail without downloading.
+2. **Menu** — a short token maps to the URL, so callback data stays under Telegram's 64-byte limit.
+3. **Download** — runs in a worker thread (`asyncio.to_thread`), so the bot stays responsive for other users.
+4. **Progress** — the yt-dlp hook is throttled to 1 edit / 2 s and pushed back to the event loop with `run_coroutine_threadsafe`.
+5. **Deliver** — size checked against `MAX_FILE_MB`, then `send_video` / `send_audio` / `send_document`.
+6. **Cleanup** — temp folder deleted in a `finally` block, even on cancel or error.
+
+---
+
+## 🩺 Troubleshooting
+
+| 😖 Problem | 🛠️ Fix |
+|:--|:--|
+| **"Sign in to confirm you're not a bot"**, age-restricted, members-only | Export `cookies.txt` (Netscape format) with a browser extension, set `COOKIES_FILE`, restart |
+| **Only 360p available**, 1080p missing | `ffmpeg` is not installed — separate video+audio streams can't be merged |
+| `Unable to extract` / signature errors | YouTube changed something → `pip install -U yt-dlp` |
+| Bot is silent | Check the terminal log — a wrong token prints `Unauthorized` |
+| `File is 180 MB, over the 50 MB limit` | Use 480p/720p, or set up the local Bot API server |
+| MP3 conversion fails | ffmpeg build without `libmp3lame` → install a full ffmpeg |
+| Nothing downloads in Docker | Mount `cookies.txt` and check `--env-file .env` |
+
+---
+
+## ⚖️ Legal
+
+> Download only what **you own** or what the platform and the rights holder allow.
+> YouTube's Terms of Service forbid downloading content you have no rights to, and copyright stays with the creator.
+> Use this for your own uploads, Creative Commons material, or content you have permission to keep.
+
+---
+
+## 📌 Version
+
+Current build: **`v1.0.0`** — send `/version` in the chat to confirm which build is running.
+
+<div align="center">
+
+**⭐ If this saved you time, drop a star on the repo.**
+
+Made with 🐍 Python · 📥 yt-dlp · 🎞️ ffmpeg · ✈️ Telegram
+
+</div>
