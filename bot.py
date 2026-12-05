@@ -35,7 +35,7 @@ from telegram.ext import (
 import downloader
 from config import Settings, load_settings
 
-__version__ = "1.3.0"
+__version__ = "1.4.0"
 
 log = logging.getLogger("ytbot")
 URL_RE = re.compile(r"https?://[^\s<>\"']+")
@@ -541,6 +541,19 @@ async def _run_job(
                 job.cancel,
             )
 
+        # A single file above the limit: with a local Bot API server the limit is
+        # 2000 MB, so send a 3 GB video as two parts instead of shrinking it.
+        if action == "v" and result.filesize > limit and settings.max_file_mb >= 500:
+            await _safe_edit(status, "✂️ Splitting into parts…", reply_markup=None)
+            duration = result.duration or int(getattr(info, "duration", 0) or 0)
+            parts = await asyncio.to_thread(
+                downloader.split_video, result.path, out_dir, limit, duration
+            )
+            if parts and len(parts) > 1:
+                await _deliver_parts(context, job.chat_id, parts, result)
+                await _safe_delete(status)
+                return
+
         if needs_fit and result.filesize > limit:
             await _safe_edit(status, "🗜 Compressing to fit the limit…", reply_markup=None)
             duration = result.duration or int(getattr(info, "duration", 0) or 0)
@@ -595,6 +608,43 @@ async def _run_job(
     finally:
         context.bot_data["jobs"].pop(job_id, None)
         shutil.rmtree(out_dir, ignore_errors=True)
+
+
+async def _deliver_parts(
+    context: ContextTypes.DEFAULT_TYPE,
+    chat_id: int,
+    parts: list[str],
+    result: downloader.DownloadResult,
+) -> None:
+    """Upload a split video part by part, numbered."""
+    total = len(parts)
+    for index, path in enumerate(parts, start=1):
+        thumb_handle = None
+        if result.small_thumbnail and os.path.exists(result.small_thumbnail):
+            thumb_handle = open(result.small_thumbnail, "rb")
+        try:
+            await context.bot.send_chat_action(chat_id, ChatAction.UPLOAD_VIDEO)
+            with open(path, "rb") as media:
+                await context.bot.send_video(
+                    chat_id,
+                    video=media,
+                    filename=os.path.basename(path),
+                    caption=(
+                        f"<b>{html.escape(result.title)}</b>\n"
+                        f"Part {index}/{total}"
+                    ),
+                    parse_mode=ParseMode.HTML,
+                    duration=result.duration or 0,
+                    width=result.width or 0,
+                    height=result.height or 0,
+                    supports_streaming=True,
+                    thumbnail=thumb_handle,
+                    read_timeout=120,
+                    write_timeout=1200,
+                )
+        finally:
+            if thumb_handle:
+                thumb_handle.close()
 
 
 async def _deliver(

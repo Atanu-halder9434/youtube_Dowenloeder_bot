@@ -27,6 +27,7 @@ class Settings:
     proxy: str | None
     allowed_users: frozenset[int]
     api_base_url: str | None = None
+    fragments: int = 8
 
 
 def _env_int(name: str, default: int) -> int:
@@ -108,4 +109,5 @@ def load_settings() -> Settings:
         proxy=(os.getenv("PROXY") or "").strip() or None,
         allowed_users=allowed,
         api_base_url=api_base or None,
+        fragments=max(1, min(32, _env_int("FRAGMENTS", 8))),
     )

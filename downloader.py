@@ -6,6 +6,7 @@ All functions here are blocking (network + disk). The bot calls them through
 
 from __future__ import annotations
 
+import math
 import os
 import shutil
 import subprocess
@@ -116,10 +117,15 @@ def _base_opts(settings: Any) -> dict:
         "no_warnings": True,
         "noprogress": True,
         "noplaylist": True,
-        "retries": 5,
-        "fragment_retries": 5,
+        "retries": 10,
+        "fragment_retries": 10,
         "socket_timeout": 30,
-        "concurrent_fragment_downloads": 4,
+        # Parallel fragments are the single biggest speed lever: YouTube serves
+        # each fragment slowly on its own, but many at once saturate the line.
+        "concurrent_fragment_downloads": getattr(settings, "fragments", 8),
+        "http_chunk_size": 10 * 1024 * 1024,
+        "buffersize": 1024 * 1024,
+        "nopart": False,
         "trim_file_name": 120,
         "http_headers": {"User-Agent": USER_AGENT},
     }
@@ -140,18 +146,29 @@ def _first_video(info: dict) -> dict:
     return info
 
 
-def _ffmpeg(args: list[str]) -> bool:
+def _run_ffmpeg(args: list[str], timeout: int = 3600) -> bool:
+    """Run ffmpeg; True when it exited cleanly. No output-file assumption."""
     if not ffmpeg_available():
         return False
     try:
         proc = subprocess.run(
             ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", *args],
             capture_output=True,
-            timeout=120,
+            timeout=timeout,
         )
     except (OSError, subprocess.SubprocessError):
         return False
-    return proc.returncode == 0 and os.path.getsize(args[-1]) > 0
+    return proc.returncode == 0
+
+
+def _ffmpeg(args: list[str]) -> bool:
+    """Run ffmpeg that writes a single file, and check that file is not empty."""
+    if not _run_ffmpeg(args):
+        return False
+    try:
+        return os.path.getsize(args[-1]) > 0
+    except OSError:
+        return False
 
 
 def _to_jpg(src: str, dst: str, max_width: int | None = None) -> str | None:
@@ -344,6 +361,54 @@ def compress_audio_to_fit(
             return out
         os.remove(out)
     return None
+
+
+def split_video(
+    src: str, out_dir: str, part_bytes: int, duration: int
+) -> list[str]:
+    """Cut a video into parts that each fit `part_bytes`, without re-encoding.
+
+    Telegram refuses a single file over its limit, so a 3 GB 4K video is sent as
+    two parts. `-c copy` means this is fast (seconds), not a re-encode.
+    """
+    if not ffmpeg_available() or not os.path.exists(src):
+        return []
+    total = os.path.getsize(src)
+    if total <= part_bytes:
+        return [src]
+
+    parts = max(2, math.ceil(total / (part_bytes * 0.95)))
+    base = int(duration / parts * 0.95) if duration and duration > 0 else 600
+    base = max(20, base)
+    ext = os.path.splitext(src)[1]
+    pattern = os.path.join(out_dir, "part_%03d" + ext)
+
+    # A cut can only happen on a keyframe, so a part often comes out a little
+    # bigger than planned. Retry with a shorter segment instead of giving up.
+    for factor in (1.0, 0.8, 0.6, 0.45):
+        for name in os.listdir(out_dir):
+            if name.startswith("part_"):
+                os.remove(os.path.join(out_dir, name))
+        ok = _run_ffmpeg([
+            "-i", src,
+            "-c", "copy",
+            "-map", "0",
+            "-f", "segment",
+            "-segment_time", str(max(10, int(base * factor))),
+            "-reset_timestamps", "1",
+            pattern,
+        ])
+        if not ok:
+            continue
+        files = sorted(
+            os.path.join(out_dir, name)
+            for name in os.listdir(out_dir)
+            if name.startswith("part_")
+            and os.path.getsize(os.path.join(out_dir, name)) > 0
+        )
+        if files and all(os.path.getsize(f) <= part_bytes for f in files):
+            return files
+    return []
 
 
 def probe(url: str, settings: Any) -> MediaInfo:

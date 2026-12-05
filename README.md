@@ -238,6 +238,33 @@ The image ships **ffmpeg** already, so 1080p and MP3 work out of the box.
 
 ---
 
+## ⚡ Speed and huge files
+
+**Speed.** Each YouTube fragment is slow on its own, so the bot downloads
+`FRAGMENTS` of them at once (default 8, up to 32), with chunked HTTP and 10
+retries. Raising it to 12–16 usually helps on a fast line; past that the server
+becomes the limit, not your connection. `MAX_CONCURRENT=1` on a small machine
+keeps two big downloads from fighting each other.
+
+**Files bigger than the limit.** With a local Bot API server the limit is
+2000 MB. A 3 GB video is not shrunk — it is cut into parts with `ffmpeg -c copy`,
+which takes seconds because nothing is re-encoded, and uploaded as
+`Part 1/3`, `Part 2/3`, `Part 3/3`. Each part is checked against the limit before
+it is sent; if a keyframe lands badly and a part comes out too big, the cut is
+retried at a shorter segment length.
+
+Compression only happens when a single part still cannot fit — that is the last
+resort, not the first.
+
+| Situation | What the bot does |
+|:--|:--|
+| fits the limit | uploads as is, full quality |
+| bigger than the limit, limit ≥ 500 MB | splits with `-c copy`, sends numbered parts |
+| bigger than the limit, limit < 500 MB | re-encodes down to the limit |
+| even the smallest quality is too big | downloads it and compresses |
+
+---
+
 ## ⚙️ Settings
 
 Everything lives in `.env` — no code editing needed.
@@ -247,6 +274,7 @@ Everything lives in `.env` — no code editing needed.
 | `BOT_TOKEN` | — | 🔑 token from @BotFather (**required**) |
 | `MAX_FILE_MB` | `50` | 📦 biggest file the bot will upload |
 | `MAX_CONCURRENT` | `2` | 🧵 downloads running at the same time |
+| `FRAGMENTS` | `8` | ⚡ parallel fragments per download (1-32), the speed knob |
 | `WORK_DIR` | `/tmp/ytbot` | 🗃️ temp folder, emptied after each job |
 | `COOKIES_FILE` | — | 🍪 `cookies.txt` for age-restricted videos and Instagram / TikTok / X |
 | `COOKIES_B64` | — | 🍪 same cookies, base64 — for hosts that wipe the disk |
