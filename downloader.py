@@ -326,6 +326,11 @@ def compress_to_fit(
     if not ffmpeg_available() or not duration or not os.path.exists(src):
         return None
 
+    # Very long videos (podcasts, live archives) take hours to encode on a small
+    # VPS; ultrafast cuts that roughly in half at the cost of a slightly bigger
+    # file, which the bitrate budget already accounts for.
+    preset = "ultrafast" if duration > 7200 else "veryfast"
+
     for attempt, factor in enumerate((1.0, 0.7)):
         video_bps = int(_target_video_bitrate(duration, limit_bytes) * factor)
         target_h = _scale_for_bitrate(video_bps, height)
@@ -334,7 +339,7 @@ def compress_to_fit(
         args = [
             "-i", src,
             "-vf", f"scale=-2:'min({target_h},ih)'",
-            "-c:v", "libx264", "-preset", "veryfast",
+            "-c:v", "libx264", "-preset", preset,
             "-b:v", f"{kbps}k", "-maxrate", f"{kbps}k", "-bufsize", f"{kbps * 2}k",
             "-c:a", "aac", "-b:a", "64k", "-ac", "1",
             "-movflags", "+faststart",

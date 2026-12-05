@@ -256,6 +256,22 @@ retried at a shorter segment length.
 Compression only happens when a single part still cannot fit — that is the last
 resort, not the first.
 
+**Very long videos.** There is no duration limit in the code: a 4-hour podcast or
+an 11-hour archive downloads fine. The only ceiling is Telegram's 2000 MB, and
+that decides the quality:
+
+| Video length | Bitrate that fits 2000 MB | What you get |
+|:--|:--|:--|
+| 1 hour | ~4.4 Mbps | 1080p |
+| 4 hours | ~1.1 Mbps | ~720p |
+| 11 hours | ~0.4 Mbps | ~360p |
+
+For long videos the bot first looks for a quality that fits **without**
+re-encoding — a 144p or 240p stream of an 11-hour video is often under 2000 MB
+and arrives in minutes. Only if nothing fits does it encode, and anything over
+2 hours switches to the `ultrafast` preset (roughly half the time, slightly
+bigger file) and tells you how long to expect.
+
 | Situation | What the bot does |
 |:--|:--|
 | fits the limit | uploads as is, full quality |

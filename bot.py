@@ -35,7 +35,7 @@ from telegram.ext import (
 import downloader
 from config import Settings, load_settings
 
-__version__ = "1.4.1"
+__version__ = "1.4.2"
 
 log = logging.getLogger("ytbot")
 URL_RE = re.compile(r"https?://[^\s<>\"']+")
@@ -561,7 +561,15 @@ async def _run_job(
 
         if result.filesize > limit:
             minutes = int((result.duration or 0) / 60)
-            eta = f" — a {minutes} minute video takes a while" if minutes >= 30 else ""
+            if minutes >= 30:
+                hours = minutes / 60
+                # very rough: roughly half of realtime on 2 CPU cores, ultrafast
+                eta = (
+                    f"\nThis is a {minutes} minute video — the encode takes about "
+                    f"{hours * 0.6:.0f} hours on 2 CPU cores, less on more."
+                )
+            else:
+                eta = ""
             await _safe_edit(
                 status,
                 f"🗜 Compressing the whole video to fit {settings.max_file_mb} MB{eta}…",
