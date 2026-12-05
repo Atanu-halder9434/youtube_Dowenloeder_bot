@@ -290,6 +290,14 @@ def fit_quality(
     return None, None, requested_size
 
 
+MIN_USABLE_VIDEO_BPS = 80_000      # below this the video is unwatchable
+
+
+def target_video_bitrate(duration: int, limit_bytes: int) -> int:
+    """Public alias used by the bot to sanity-check a request."""
+    return _target_video_bitrate(duration, limit_bytes)
+
+
 def _target_video_bitrate(duration: int, limit_bytes: int) -> int:
     """Video bitrate (bps) that keeps video+audio under the limit."""
     if duration <= 0:

@@ -35,7 +35,7 @@ from telegram.ext import (
 import downloader
 from config import Settings, load_settings
 
-__version__ = "1.4.2"
+__version__ = "1.4.3"
 
 log = logging.getLogger("ytbot")
 URL_RE = re.compile(r"https?://[^\s<>\"']+")
@@ -485,11 +485,32 @@ async def _run_job(
                 # Nothing fits: fetch the smallest video and re-encode it to fit.
                 heights = sorted(int(k) for k in sizes if k.isdigit())
                 chosen = str(heights[0]) if heights else quality
+                smallest = sizes.get(chosen)
+                duration = int(getattr(info, "duration", 0) or 0)
+                budget = downloader.target_video_bitrate(duration, limit)
+                if budget and budget < downloader.MIN_USABLE_VIDEO_BPS:
+                    await _safe_edit(
+                        status,
+                        f"❌ This video is {duration // 60} minutes long. In "
+                        f"{settings.max_file_mb} MB it would have to run at "
+                        f"{budget // 1000} kbps — too low to watch.\n\n"
+                        "What actually works:\n"
+                        "• 🎵 MP3 — audio fits fine at this length\n"
+                        "• run a local Bot API server (2000 MB) — "
+                        "`sudo bash deploy/local-api.sh`\n"
+                        "• `SPLIT_LARGE_FILES=1` in .env — sends it in parts",
+                        reply_markup=None,
+                    )
+                    return
                 needs_fit = True
+                size_text = (
+                    downloader.human_size(smallest) if smallest
+                    else "unknown size"
+                )
                 note = (
                     f"⚠️ This video is too big for the "
                     f"{settings.max_file_mb} MB Telegram limit — even "
-                    f"{chosen}p is about {downloader.human_size(wanted or 0)}.\n"
+                    f"{chosen}p is about {size_text}.\n"
                     "Downloading the smallest version and compressing it to fit. "
                     "Quality will drop.\n"
                     "For full quality run a local Bot API server "
@@ -564,9 +585,12 @@ async def _run_job(
             if minutes >= 30:
                 hours = minutes / 60
                 # very rough: roughly half of realtime on 2 CPU cores, ultrafast
+                est = hours * 0.6
+                span = f"{est:.1f}".rstrip("0").rstrip(".")
                 eta = (
                     f"\nThis is a {minutes} minute video — the encode takes about "
-                    f"{hours * 0.6:.0f} hours on 2 CPU cores, less on more."
+                    f"{span} hour{'s' if est >= 1.5 else ''} on 2 CPU cores, "
+                    "less on more."
                 )
             else:
                 eta = ""
