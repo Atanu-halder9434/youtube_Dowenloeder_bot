@@ -120,6 +120,12 @@ run docker run -d --name "$CONTAINER" \
     --restart unless-stopped \
     "$IMAGE"
 
+# podman honours --restart only after podman-restart.service is enabled, and on
+# Parrot / some Debian images `docker` is podman underneath.
+if command -v podman >/dev/null 2>&1; then
+    run systemctl enable --now podman-restart.service || true
+fi
+
 if [[ "$DRY_RUN" == "1" ]]; then
     say "Dry run finished — nothing was changed."
     exit 0
@@ -174,7 +180,7 @@ Done. The bot now uploads through your own Bot API server:
 
 Check it in Telegram: /version, then download a 4K video — no ⚠️ on the buttons.
 
-Server logs : docker logs -f $CONTAINER
+Server logs : docker logs -f $CONTAINER      (sudo if `docker ps` says podman)
 Undo        : docker rm -f $CONTAINER
               then in .env remove BOT_API_BASE_URL and set MAX_FILE_MB=50
 EOF
