@@ -35,7 +35,7 @@ from telegram.ext import (
 import downloader
 from config import Settings, load_settings
 
-__version__ = "1.4.0"
+__version__ = "1.4.1"
 
 log = logging.getLogger("ytbot")
 URL_RE = re.compile(r"https?://[^\s<>\"']+")
@@ -543,7 +543,12 @@ async def _run_job(
 
         # A single file above the limit: with a local Bot API server the limit is
         # 2000 MB, so send a 3 GB video as two parts instead of shrinking it.
-        if action == "v" and result.filesize > limit and settings.max_file_mb >= 500:
+        if (
+            settings.split_large_files
+            and action == "v"
+            and result.filesize > limit
+            and settings.max_file_mb >= 500
+        ):
             await _safe_edit(status, "✂️ Splitting into parts…", reply_markup=None)
             duration = result.duration or int(getattr(info, "duration", 0) or 0)
             parts = await asyncio.to_thread(
@@ -554,8 +559,14 @@ async def _run_job(
                 await _safe_delete(status)
                 return
 
-        if needs_fit and result.filesize > limit:
-            await _safe_edit(status, "🗜 Compressing to fit the limit…", reply_markup=None)
+        if result.filesize > limit:
+            minutes = int((result.duration or 0) / 60)
+            eta = f" — a {minutes} minute video takes a while" if minutes >= 30 else ""
+            await _safe_edit(
+                status,
+                f"🗜 Compressing the whole video to fit {settings.max_file_mb} MB{eta}…",
+                reply_markup=None,
+            )
             duration = result.duration or int(getattr(info, "duration", 0) or 0)
             if action == "a":
                 fitted = await asyncio.to_thread(

@@ -259,9 +259,14 @@ resort, not the first.
 | Situation | What the bot does |
 |:--|:--|
 | fits the limit | uploads as is, full quality |
-| bigger than the limit, limit ≥ 500 MB | splits with `-c copy`, sends numbered parts |
-| bigger than the limit, limit < 500 MB | re-encodes down to the limit |
-| even the smallest quality is too big | downloads it and compresses |
+| bigger than the limit | **compresses the whole video into one file** — full length, no parts |
+| `SPLIT_LARGE_FILES=1` and limit ≥ 500 MB | cuts with `-c copy` and sends numbered parts instead |
+
+One file is the default because that is what people want: a four-hour video
+arrives as a four-hour video. Telegram caps a single bot upload at 2000 MB, so a
+long 4K video has to be re-encoded down to that budget — roughly 1.1 Mbps for
+four hours, which lands around 720p. Re-encoding hours of video takes a while
+(the bot says so while it works).
 
 ---
 

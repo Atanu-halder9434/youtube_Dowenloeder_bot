@@ -28,6 +28,7 @@ class Settings:
     allowed_users: frozenset[int]
     api_base_url: str | None = None
     fragments: int = 8
+    split_large_files: bool = False
 
 
 def _env_int(name: str, default: int) -> int:
@@ -110,4 +111,6 @@ def load_settings() -> Settings:
         allowed_users=allowed,
         api_base_url=api_base or None,
         fragments=max(1, min(32, _env_int("FRAGMENTS", 8))),
+        split_large_files=(os.getenv("SPLIT_LARGE_FILES") or "").strip().lower()
+        in {"1", "true", "yes", "on"},
     )
