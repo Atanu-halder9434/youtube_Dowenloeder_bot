@@ -35,7 +35,7 @@ from telegram.ext import (
 import downloader
 from config import Settings, load_settings
 
-__version__ = "1.2.0"
+__version__ = "1.3.0"
 
 log = logging.getLogger("ytbot")
 URL_RE = re.compile(r"https?://[^\s<>\"']+")
@@ -477,20 +477,25 @@ async def _run_job(
         chosen = quality
         note = ""
 
+        needs_fit = False
         if action == "v":
             sizes = getattr(info, "sizes", None) or {}
             chosen, est, wanted = downloader.fit_quality(sizes, quality, limit)
             if chosen is None:
-                await _safe_edit(
-                    status,
-                    f"❌ {_quality_name(quality)} is about "
-                    f"{downloader.human_size(wanted or 0)} and no smaller quality fits "
-                    f"the {settings.max_file_mb} MB limit.\n"
-                    "Try 🎵 MP3 instead — audio is much smaller.",
-                    reply_markup=None,
+                # Nothing fits: fetch the smallest video and re-encode it to fit.
+                heights = sorted(int(k) for k in sizes if k.isdigit())
+                chosen = str(heights[0]) if heights else quality
+                needs_fit = True
+                note = (
+                    f"⚠️ This video is too big for the "
+                    f"{settings.max_file_mb} MB Telegram limit — even "
+                    f"{chosen}p is about {downloader.human_size(wanted or 0)}.\n"
+                    "Downloading the smallest version and compressing it to fit. "
+                    "Quality will drop.\n"
+                    "For full quality run a local Bot API server "
+                    "(BOT_API_BASE_URL) — see DEPLOY_FREE.md."
                 )
-                return
-            if chosen != quality:
+            elif chosen != quality:
                 note = (
                     f"ℹ️ {_quality_name(quality)} would be about "
                     f"{downloader.human_size(wanted or 0)} — over the "
@@ -511,14 +516,14 @@ async def _run_job(
                         f"Downloading MP3 192k (~{downloader.human_size(alt)}) instead."
                     )
                 else:
-                    await _safe_edit(
-                        status,
-                        f"❌ MP3 {quality}k would be about {downloader.human_size(est)}, "
-                        f"over the {settings.max_file_mb} MB limit.\n"
-                        "This video is too long for an audio file at this limit.",
-                        reply_markup=None,
+                    # Even 192k is too big: download it and re-encode lower.
+                    chosen = "192"
+                    needs_fit = True
+                    note = (
+                        f"⚠️ This is a long video — MP3 {quality}k would be about "
+                        f"{downloader.human_size(est)}.\n"
+                        "Compressing the audio to fit the limit instead."
                     )
-                    return
 
         if note:
             await context.bot.send_message(job.chat_id, note)
@@ -535,6 +540,31 @@ async def _run_job(
                 reporter,
                 job.cancel,
             )
+
+        if needs_fit and result.filesize > limit:
+            await _safe_edit(status, "🗜 Compressing to fit the limit…", reply_markup=None)
+            duration = result.duration or int(getattr(info, "duration", 0) or 0)
+            if action == "a":
+                fitted = await asyncio.to_thread(
+                    downloader.compress_audio_to_fit, result.path, out_dir, duration, limit
+                )
+            else:
+                fitted = await asyncio.to_thread(
+                    downloader.compress_to_fit, result.path, out_dir, duration, limit,
+                    result.height,
+                )
+            if fitted:
+                result.path = fitted
+                result.filesize = os.path.getsize(fitted)
+            else:
+                await _safe_edit(
+                    status,
+                    "❌ Could not compress this file under the "
+                    f"{settings.max_file_mb} MB limit.\n"
+                    "Try a shorter clip, or run a local Bot API server to raise the limit.",
+                    reply_markup=None,
+                )
+                return
 
         if result.filesize > limit:
             await _safe_edit(

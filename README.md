@@ -102,9 +102,22 @@ refuse. If you pick one of those, the bot does not waste ten minutes downloading
 Downloading 480p (~30.0 MB) instead.
 ```
 
-If even the smallest video does not fit, it says so and points at MP3. Audio is
-checked the same way: a long video asked for at 320 kbps drops to 192 kbps, or is
-refused with the reason.
+If even the smallest video does not fit — a two-hour talk where 360p alone is
+155 MB — the bot does not give up. It downloads that smallest version and
+**re-encodes it with ffmpeg to fit the limit**:
+
+```
+⚠️ This video is too big for the 50 MB Telegram limit — even 360p is about 155.3 MB.
+Downloading the smallest version and compressing it to fit. Quality will drop.
+For full quality run a local Bot API server (BOT_API_BASE_URL) — see DEPLOY_FREE.md.
+```
+
+The bitrate is computed from the duration (video bitrate = limit ÷ duration, minus
+64 kbps audio), the resolution follows the bitrate (360p under 350 kbps, 480p under
+700, 720p under 1.5 Mbps), and it retries once at 70% if the first pass is still too
+big. Audio gets the same treatment: a long video drops from 320 kbps to 192, and if
+that is still too big it is re-encoded at the bitrate that fits, down to a 32 kbps
+floor.
 
 The estimate is video + audio, because YouTube and most sites serve those as two
 separate streams — a 4K video stream alone looks small until you add the audio.

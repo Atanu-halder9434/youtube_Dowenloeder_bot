@@ -273,6 +273,79 @@ def fit_quality(
     return None, None, requested_size
 
 
+def _target_video_bitrate(duration: int, limit_bytes: int) -> int:
+    """Video bitrate (bps) that keeps video+audio under the limit."""
+    if duration <= 0:
+        return 0
+    total = int(limit_bytes * 8 / duration * 0.90)   # 10% headroom for the container
+    return max(60_000, total - 64_000)               # minus the 64k audio track
+
+
+def _scale_for_bitrate(video_bps: int, cap_height: int | None = None) -> int:
+    if video_bps < 350_000:
+        height = 360
+    elif video_bps < 700_000:
+        height = 480
+    elif video_bps < 1_500_000:
+        height = 720
+    else:
+        height = 1080
+    return min(height, cap_height) if cap_height else height
+
+
+def compress_to_fit(
+    src: str,
+    out_dir: str,
+    duration: int,
+    limit_bytes: int,
+    height: int | None = None,
+) -> str | None:
+    """Re-encode a video so it fits `limit_bytes`. Returns the new path or None.
+
+    Used when even the smallest quality is bigger than the Telegram limit: the
+    user gets a smaller file instead of an error. Quality drops, which is the
+    trade-off; a local Bot API server is the way to keep the original.
+    """
+    if not ffmpeg_available() or not duration or not os.path.exists(src):
+        return None
+
+    for attempt, factor in enumerate((1.0, 0.7)):
+        video_bps = int(_target_video_bitrate(duration, limit_bytes) * factor)
+        target_h = _scale_for_bitrate(video_bps, height)
+        out = os.path.join(out_dir, f"compressed{'' if attempt == 0 else '_2'}.mp4")
+        kbps = max(48, video_bps // 1000)
+        args = [
+            "-i", src,
+            "-vf", f"scale=-2:'min({target_h},ih)'",
+            "-c:v", "libx264", "-preset", "veryfast",
+            "-b:v", f"{kbps}k", "-maxrate", f"{kbps}k", "-bufsize", f"{kbps * 2}k",
+            "-c:a", "aac", "-b:a", "64k", "-ac", "1",
+            "-movflags", "+faststart",
+            out,
+        ]
+        if _ffmpeg(args) and os.path.getsize(out) <= limit_bytes:
+            return out
+        if os.path.exists(out):
+            os.remove(out)
+    return None
+
+
+def compress_audio_to_fit(
+    src: str, out_dir: str, duration: int, limit_bytes: int
+) -> str | None:
+    """Re-encode audio to an MP3 bitrate that fits `limit_bytes`."""
+    if not ffmpeg_available() or not duration or not os.path.exists(src):
+        return None
+    kbps = int(limit_bytes * 8 / duration / 1000 * 0.92)
+    kbps = max(32, min(kbps, 320))
+    out = os.path.join(out_dir, f"audio_{kbps}k.mp3")
+    if _ffmpeg(["-i", src, "-vn", "-c:a", "libmp3lame", "-b:a", f"{kbps}k", "-ac", "1", out]):
+        if os.path.getsize(out) <= limit_bytes:
+            return out
+        os.remove(out)
+    return None
+
+
 def probe(url: str, settings: Any) -> MediaInfo:
     """Read metadata for a link without downloading it."""
     opts = _base_opts(settings) | {"skip_download": True}
