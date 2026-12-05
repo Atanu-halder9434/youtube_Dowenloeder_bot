@@ -256,6 +256,18 @@ retried at a shorter segment length.
 Compression only happens when a single part still cannot fit — that is the last
 resort, not the first.
 
+A 147-minute video inside 50 MB works out to 60 kbps, so the bot refuses instead
+of spending an hour and a half encoding something nobody would watch:
+
+```
+❌ This video is 147 minutes long. In 50 MB it would have to run at 60 kbps — too low to watch.
+
+What actually works:
+• 🎵 MP3 — audio fits fine at this length
+• run a local Bot API server (2000 MB) — `sudo bash deploy/local-api.sh`
+• `SPLIT_LARGE_FILES=1` in .env — sends it in parts
+```
+
 **Very long videos.** There is no duration limit in the code: a 4-hour podcast or
 an 11-hour archive downloads fine. The only ceiling is Telegram's 2000 MB, and
 that decides the quality:
@@ -276,6 +288,7 @@ bigger file) and tells you how long to expect.
 |:--|:--|
 | fits the limit | uploads as is, full quality |
 | bigger than the limit | **compresses the whole video into one file** — full length, no parts |
+| the budget would force an unwatchable bitrate | refuses and explains the options |
 | `SPLIT_LARGE_FILES=1` and limit ≥ 500 MB | cuts with `-c copy` and sends numbered parts instead |
 
 One file is the default because that is what people want: a four-hour video
