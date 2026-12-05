@@ -199,6 +199,43 @@ A Raspberry Pi or an old laptop at home works the same way and is more reliable.
 
 ---
 
+## Option 3b — your own PC as a service (survives a reboot)
+
+Running `python bot.py` in a terminal means the bot dies the moment you close the
+window or the power goes. Install it as a systemd service instead:
+
+```bash
+cd ~/Desktop/youtube_Dowenloeder_bot
+bash deploy/install.sh --dry-run      # shows the unit file, changes nothing
+sudo bash deploy/install.sh           # installs, enables, starts
+```
+
+What you get:
+
+- starts automatically on every boot
+- restarts itself 10 seconds after a crash
+- logs in `journalctl -u ytbot -f` instead of a terminal you have to keep open
+- `docker` enabled too, so a local Bot API server comes back with it
+
+```bash
+journalctl -u ytbot -f             # live logs
+sudo systemctl restart ytbot
+sudo systemctl stop ytbot
+```
+
+### A power cut still stops a PC
+
+No service can start a machine that is off. Two things fix that:
+
+1. **BIOS setting** — enable `Restore on AC Power Loss` / `AC Power Recovery` →
+   `Power On`. The PC then boots by itself when the current returns and the
+   service starts the bot a few seconds later.
+2. **A phone beats a UPS you don't have.** An old Android on the charger has a
+   battery, so a power cut does not stop it. Run the bot in Termux (Option 3) and
+   it survives what the PC cannot.
+
+---
+
 ## Option 4 — your own PC (free, but not always on)
 
 Fine for testing, or if the PC is on most of the day. Nothing to install beyond
