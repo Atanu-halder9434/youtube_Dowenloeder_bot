@@ -78,7 +78,34 @@ if ! command -v docker >/dev/null 2>&1; then
 fi
 
 say "Pulling the Bot API server image"
-run docker pull tdlib/telegram-bot-api:latest
+# The upstream name is not published on Docker Hub; aiogram builds the same
+# tdlib server daily for every architecture. Try both, first one wins.
+IMAGE=""
+for candidate in aiogram/telegram-bot-api:latest tdlib/telegram-bot-api:latest; do
+    if [[ "$DRY_RUN" == "1" ]]; then
+        IMAGE="$candidate"
+        echo "   [dry-run] docker pull $candidate"
+        break
+    fi
+    if docker pull "$candidate" >/dev/null 2>&1; then
+        IMAGE="$candidate"
+        echo "   using $candidate"
+        break
+    fi
+    echo "   $candidate not available, trying the next one"
+done
+if [[ -z "$IMAGE" ]]; then
+    cat >&2 <<'EOF'
+Could not pull either image. Build the server from source instead:
+
+  sudo apt install -y cmake g++ git make zlib1g-dev libssl-dev
+  git clone --depth 1 https://github.com/tdlib/telegram-bot-api.git
+  cd telegram-bot-api && mkdir build && cd build
+  cmake -DCMAKE_BUILD_TYPE=Release .. && cmake --build . --target install
+  cd ~ && telegram-bot-api --api-id=<id> --api-hash=<hash> --local       --http-port=8081 --dir=/var/lib/telegram-bot-api
+EOF
+    exit 1
+fi
 
 say "Starting the server on port $PORT"
 if docker ps -a --format '{{.Names}}' 2>/dev/null | grep -qx "$CONTAINER"; then
@@ -91,7 +118,7 @@ run docker run -d --name "$CONTAINER" \
     -e TELEGRAM_LOCAL=1 \
     -v "${CONTAINER}-data:/var/lib/telegram-bot-api" \
     --restart unless-stopped \
-    tdlib/telegram-bot-api:latest
+    "$IMAGE"
 
 if [[ "$DRY_RUN" == "1" ]]; then
     say "Dry run finished — nothing was changed."
