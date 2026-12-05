@@ -236,6 +236,45 @@ No service can start a machine that is off. Two things fix that:
 
 ---
 
+## Raise the 50 MB limit — one command
+
+The limit is Telegram's, not the bot's. A local Bot API server raises it to
+**2000 MB**, after which nothing needs compressing.
+
+```bash
+cd ~/youtube_Dowenloeder_bot
+sudo bash deploy/local-api.sh --dry-run    # shows every step
+sudo bash deploy/local-api.sh              # installs docker, starts the server,
+                                           # edits .env, restarts ytbot
+```
+
+It asks for two values from <https://my.telegram.org/apps> →
+**Development Tools → Create application**:
+
+| Field | Value |
+|:--|:--|
+| App title | `ytdl-bot` |
+| Short name | `ytdlbot` |
+| URL | leave empty |
+| Platform | Other / Desktop |
+
+Then it prints `App api_id` (digits) and `App api_hash` (32 hex characters).
+The script validates both, starts `tdlib/telegram-bot-api` with
+`--restart unless-stopped`, waits until `getMe` answers through it, sets
+`BOT_API_BASE_URL` and `MAX_FILE_MB=2000` in `.env`, and restarts the bot.
+
+Undo any time:
+
+```bash
+docker rm -f telegram-bot-api
+# then in .env: remove BOT_API_BASE_URL, set MAX_FILE_MB=50
+sudo systemctl restart ytbot
+```
+
+`api_hash` is account access — keep it out of screenshots, chats and git.
+
+---
+
 ## Option 4 — your own PC (free, but not always on)
 
 Fine for testing, or if the PC is on most of the day. Nothing to install beyond
